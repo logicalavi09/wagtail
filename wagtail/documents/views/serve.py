@@ -101,8 +101,13 @@ def serve(request, document_id, document_filename):
         # see https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Disposition
         response["Content-Disposition"] = doc.content_disposition
 
-        # FIXME: storage backends are not guaranteed to implement 'size'
-        response["Content-Length"] = doc.file.size
+        try:
+            content_length = doc.file.size
+        except (AttributeError, NotImplementedError, OSError):
+            content_length = None
+
+        if content_length is not None:
+            response["Content-Length"] = content_length
 
     # Add a CSP header to prevent inline execution
     if getattr(settings, "WAGTAILDOCS_BLOCK_EMBEDDED_CONTENT", True):

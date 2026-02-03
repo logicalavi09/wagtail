@@ -11,6 +11,12 @@ from django.urls import reverse
 from wagtail.documents import models
 
 
+class FileWithBrokenSize(ContentFile):
+    @property
+    def size(self):
+        raise NotImplementedError
+
+
 @override_settings(WAGTAILDOCS_SERVE_METHOD=None)
 class TestServeView(TestCase):
     def setUp(self):
@@ -121,6 +127,29 @@ class TestServeView(TestCase):
         self.assertEqual(response["Content-Disposition"], "inline")
         self.assertEqual(response["Content-Security-Policy"], "default-src 'none'")
         self.assertEqual(response["X-Content-Type-Options"], "nosniff")
+
+    @mock.patch("wagtail.documents.views.serve.hooks")
+    @mock.patch("wagtail.documents.views.serve.get_object_or_404")
+    def test_non_local_filesystem_missing_size(
+        self, mock_get_object_or_404, mock_hooks
+    ):
+        # Create a mock document with no local file to hit the correct code path
+        mock_doc = mock.Mock()
+        mock_doc.filename = self.document.filename
+        mock_doc.content_type = self.document.content_type
+        mock_doc.content_disposition = self.document.content_disposition
+        mock_doc.file = FileWithBrokenSize(b"file-like object" * 10)
+        mock_doc.file.path = None
+        mock_doc.file.url = None
+        mock_get_object_or_404.return_value = mock_doc
+
+        # Bypass 'before_serve_document' hooks
+        mock_hooks.get_hooks.return_value = []
+
+        response = self.get()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("Content-Length", response.headers)
 
     def test_content_length_header(self):
         self.assertEqual(self.get()["Content-Length"], "25")
